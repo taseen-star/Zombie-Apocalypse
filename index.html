@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+   <title>Zombie Lawn Mower</title>
+   <script src="https://cdn.tailwindcss.com"></script>
+   <style>
+       @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto:wght@400;700&display=swap');
+
+       body {
+           margin: 0;
+           overflow: hidden;
+           background-color: #1a1a1a;
+           font-family: 'Roboto', sans-serif;
+           touch-action: none; /* Prevent pull-to-refresh on mobile */
+       }
+
+       #game-container {
+           position: relative;
+           width: 100vw;
+           height: 100vh;
+           background-color: #fef08a; /* yellow-200 base */
+           overflow: hidden;
+           cursor: crosshair;
+       }
+
+       canvas {
+           display: block;
+           width: 100%;
+           height: 100%;
+       }
+
+       .ui-layer {
+           position: absolute;
+           top: 0;
+           left: 0;
+           width: 100%;
+           height: 100%;
+           pointer-events: none;
+           display: flex;
+           flex-direction: column;
+           justify-content: space-between;
+       }
+
+       .hud-panel {
+           pointer-events: auto;
+           background: rgba(0, 0, 0, 0.6);
+           backdrop-filter: blur(4px);
+           border: 2px solid rgba(255, 255, 255, 0.2);
+           border-radius: 12px;
+           padding: 10px;
+           color: white;
+           text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+       }
+
+       .shop-btn {
+           background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+           border: 2px solid #fca5a5;
+           box-shadow: 0 4px 0 #7f1d1d;
+           transition: transform 0.1s, box-shadow 0.1s;
+       }
+       .shop-btn:active {
+           transform: translateY(4px);
+           box-shadow: 0 0 0 #7f1d1d;
+       }
+
+       /* Mobile Controls */
+       .mobile-controls {
+           pointer-events: auto;
+           display: none; /* Hidden on desktop by default, shown via JS if touch detected */
+           padding: 20px;
+           justify-content: space-between;
+           align-items: flex-end;
+           padding-bottom: 40px;
+       }
+
+       .joystick-area {
+           width: 120px;
+           height: 120px;
+           background: rgba(255, 255, 255, 0.1);
+           border: 2px solid rgba(255, 255, 255, 0.3);
+           border-radius: 50%;
+           position: relative;
+           touch-action: none;
+       }
+
+       .joystick-knob {
+           width: 50px;
+           height: 50px;
+           background: rgba(255, 255, 255, 0.5);
+           border-radius: 50%;
+           position: absolute;
+           top: 50%;
+           left: 50%;
+           transform: translate(-50%, -50%);
+           pointer-events: none;
+       }
+
+       .fire-btn {
+           width: 100px;
+           height: 100px;
+           background: rgba(239, 68, 68, 0.3);
+           border: 4px solid rgba(239, 68, 68, 0.8);
+           border-radius: 50%;
+           display: flex;
+           align-items: center;
+           justify-content: center;
+           font-weight: bold;
+           color: white;
+           text-transform: uppercase;
+           user-select: none;
+           touch-action: none;
+       }
+       .fire-btn:active {
+           background: rgba(239, 68, 68, 0.6);
+       }
+
+       /* Shop Modal */
+       #shop-modal {
+           display: none;
+           position: absolute;
+           top: 0;
+           left: 0;
+           width: 100%;
+           height: 100%;
+           background: rgba(0,0,0,0.85);
+           z-index: 50;
+           pointer-events: auto;
+           justify-content: center;
+           align-items: center;
+           backdrop-filter: blur(5px);
+       }
+
+       .weapon-card {
+           background: #27272a;
+           border: 1px solid #52525b;
+           transition: all 0.2s;
+       }
+       .weapon-card:hover {
+           border-color: #ef4444;
+           transform: translateY(-2px);
+       }
+       .weapon-card.owned {
+           border-color: #22c55e;
+           opacity: 0.8;
+       }
+       .weapon-card.selected {
+           box-shadow: 0 0 15px rgba(239, 68, 68, 0.5);
+           border-color: #ef4444;
+       }
+
+       .damage-bar-bg { background: #3f3f46; height: 4px; border-radius: 2px; }
+       .damage-bar-fill { background: #ef4444; height: 100%; border-radius: 2px; }
+       .speed-bar-bg { background: #3f3f46; height: 4px; border-radius: 2px; }
+       .speed-bar-fill { background: #3b82f6; height: 100%; border-radius: 2px; }
+
+       /* Animations */
+       @keyframes pulse-red {
+           0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+           70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+       }
+       .low-health { animation: pulse-red 2s infinite; border-color: #ef4444; }
+
+   </style>
+</head>
+<body>
+
+<div id="game-container">
+   <canvas id="gameCanvas"></canvas>
+
+   <!-- UI Layer -->
+   <div class="ui-layer">
+       <!-- Top Bar -->
+       <div class="flex justify-between items-start p-4 w-full">
+           <!-- Stats -->
+           <div class="hud-panel flex flex-col gap-2 min-w-[150px]">
+               <div class="flex items-center gap-2">
+                   <span class="text-yellow-400 text-xl">🪙</span>
+                   <span id="coin-display" class="font-bold text-xl font-mono">0</span>
+               </div>
+               <div class="flex items-center gap-2">
+                   <span class="text-blue-400">🌊</span>
+                   <span class="text-sm uppercase tracking-wider">Wave</span>
+                   <span id="wave-display" class="font-bold text-xl font-mono">1</span>
+               </div>
+               <div class="flex items-center gap-2">
+                   <span class="text-red-400">💀</span>
+                   <span id="kill-display" class="font-bold text-lg font-mono">0</span>
+               </div>
+               <div class="mt-1">
+                   <div class="flex justify-between text-xs mb-1">
+                       <span>HP</span>
+                       <span id="hp-text">100/100</span>
+                   </div>
+                   <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                       <div id="hp-bar" class="bg-green-500 h-full transition-all duration-200" style="width: 100%"></div>
+                   </div>
+               </div>
+           </div>
+
+           <!-- Shop Button -->
+           <button id="shop-btn" class="shop-btn pointer-events-auto px-6 py-3 rounded-lg font-black text-white uppercase tracking-wider flex items-center gap-2">
+               <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+               </svg>
+               Shop
+           </button>
+       </div>
+
+       <!-- Mobile Controls -->
+       <div id="mobile-controls" class="mobile-controls w-full">
+           <div id="joystick" class="joystick-area">
+               <div id="joystick-knob" class="joystick-knob"></div>
+           </div>
+           <div id="fire-btn" class="fire-btn">FIRE</div>
+       </div>
+   </div>
+
+   <!-- Shop Modal -->
+   <div id="shop-modal">
+       <div class="bg-zinc-900 p-6 rounded-2xl max-w-4xl w-full mx-4 border border-zinc-700 shadow-2xl flex flex-col max-h-[90vh]">
+           <div class="flex justify-between items-center mb-6">
+               <h2 class="text-3xl font-black text-white uppercase italic tracking-wider" style="font-family: 'Black Ops One', cursive;">Armory</h2>
+               <div class="flex items-center gap-2 bg-black/50 px-4 py-2 rounded-lg border border-yellow-600/30">
+                   <span class="text-yellow-400 text-2xl">🪙</span>
+                   <span id="shop-coins" class="text-2xl font-bold text-yellow-400 font-mono">0</span>
+               </div>
+           </div>
+           
+           <div id="weapon-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 overflow-y-auto p-2">
+               <!-- Weapons injected via JS -->
+           </div>
+
+           <div class="mt-6 flex justify-end">
+               <button id="close-shop" class="bg-zinc-700 hover:bg-zinc-600 text-white px-8 py-3 rounded-lg font-bold uppercase tracking-wide transition-colors border border-zinc-500">
+                   Return to Battle
+               </button>
+           </div>
+       </div>
+   </div>
+
+   <!-- Game Over Screen -->
+   <div id="game-over" class="hidden absolute inset-0 bg-black/90 z-50 flex flex-col items-center justify-center text-center p-4">
+       <h1 class="text-6xl md:text-8xl font-black text-red-600 mb-4 uppercase" style="font-family: 'Black Ops One', cursive;">Mowed Down</h1>
+       <p class="text-zinc-300 text-xl mb-8">You survived <span id="final-wave" class="text-white font-bold">0</span> waves and killed <span id="final-kills" class="text-white font-bold">0</span> zombies.</p>
+       <button onclick="location.reload()" class="bg-red-600 hover:bg-red-500 text-white text-xl px-10 py-4 rounded-lg font-bold uppercase tracking-wider shadow-lg shadow-red-900/50 transition-all transform hover:scale-105">
+           Try Again
+       </button>
+   </div>
+</div>
+
+<script>
+/**
+* Game Configuration & State
+*/
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Game State
+let gameState = {
+   running: true,
+   coins: 0,
+   wave: 1,
+   kills: 0,
+   lastTime: 0,
+   spawnTimer: 0,
+   spawnInterval: 2000, // ms
+   difficultyMultiplier: 1,
+   camera: { x: 0, y: 0 }
+};
+
+// Input State
+const input = {
+   keys: {},
+   mouse: { x: 0, y: 0, down: false },
+   joystick: { active: false, dx: 0, dy: 0, originX: 0, originY: 0 }
+};
+
+// Weapons Database
+const WEAPONS = [
+   {
+       id: 'pistol',
+       name: 'Pistol',
+       cost: 0,
+       owned: true,
+       damage: 25,
+       fireRate: 400, // ms between shots
+       range: 300,
+       speed: 8,
+       color: '#9ca3af',
+       desc: 'Standard issue sidearm. Reliable but weak.'
+   },
+   {
+       id: 'shotgun',
+       name: 'Shotgun',
+       cost: 500,
+       owned: false,
+       damage: 20,
+       fireRate: 800,
+       range: 250,
+       speed: 9,
+       pellets: 5,
+       spread: 0.3,
+       color: '#f97316',
+       desc: 'Devastating close range power. Fires multiple pellets.'
+   },
+   {
+       id: 'smg',
+       name: 'Submachine Gun',
+       cost: 1200,
+       owned: false,
+       damage: 15,
+       fireRate: 100,
+       range: 350,
+       speed: 10,
+       color: '#3b82f6',
+       desc: 'High rate of fire. Mows down groups quickly.'
+   },
+   {
+       id: 'rifle',
+       name: 'Assault Rifle',
+       cost: 2500,
+       owned: false,
+       damage: 45,
+       fireRate: 150,
+       range: 500,
+       speed: 12,
+       color: '#22c55e',
+       desc: 'Balanced damage and precision. Good range.'
+   },
+   {
+       id: 'minigun',
+       name: 'Minigun',
+       cost: 6000,
+       owned: false,
+       damage: 20,
+       fireRate: 50,
+       range: 400,
+       speed: 11,
+       color: '#eab308',
+       desc: 'Maximum fire rate. Shreds everything in seconds.'
+   },
+   {
+       id: 'railgun',
+       name: 'Railgun',
+       cost: 10000,
+       owned: false,
+       damage: 500,
+       fireRate: 1500,
+       range: 800,
+       speed: 20,
+       color: '#a855f7',
+       desc: 'Penetrating shots. Extreme damage, slow reload.'
+   }
+];
+
+let currentWeapon = WEAPONS[0];
+
+// Entities
+let player = {
+   x: 0,
+   y: 0,
+   radius: 15,
+   speed: 4,
+   maxHp: 100,
+   hp: 100,
+   angle: 0,
+   lastShot: 0,
+   invulnerable: 0
+};
+
+let bullets = [];
+let zombies = [];
+let particles = [];
+let floatingTexts = [];
+let lawnMower = null; // The ultimate weapon
+
+/**
+* Initialization
+*/
+function resize() {
+   canvas.width = window.innerWidth;
+   canvas.height = window.innerHeight;
+   // Center player initially
+   if (player.x === 0 && player.y === 0) {
+       player.x = canvas.width / 2;
+       player.y = canvas.height / 2;
+   }
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Detect Touch Device
+const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+if (isTouchDevice) {
+   document.getElementById('mobile-controls').style.display = 'flex';
+}
+
+/**
+* Input Handling
+*/
+window.addEventListener('keydown', e => input.keys[e.code] = true);
+window.addEventListener('keyup', e => input.keys[e.code] = false);
+window.addEventListener('mousemove', e => {
+   input.mouse.x = e.clientX;
+   input.mouse.y = e.clientY;
+});
+window.addEventListener('mousedown', () => input.mouse.down = true);
+window.addEventListener('mouseup', () => input.mouse.down = false);
+
+// Joystick Logic
+const joystick = document.getElementById('joystick');
+const knob = document.getElementById('joystick-knob');
+let joystickTouchId = null;
+
+joystick.addEventListener('touchstart', e => {
+   e.preventDefault();
+   const touch = e.changedTouches[0];
+   joystickTouchId = touch.identifier;
+   const rect = joystick.getBoundingClientRect();
+   input.joystick.originX = rect.left + rect.width / 2;
+   input.joystick.originY = rect.top + rect.height / 2;
+   input.joystick.active = true;
+   updateJoystick(touch.clientX, touch.clientY);
+}, { passive: false });
+
+joystick.addEventListener('touchmove', e => {
+   e.preventDefault();
+   for (let i = 0; i < e.changedTouches.length; i++) {
+       if (e.changedTouches[i].identifier === joystickTouchId) {
+           updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+           break;
+       }
+   }
+}, { passive: false });
+
+joystick.addEventListener('touchend', e => {
+   for (let i = 0; i < e.changedTouches.length; i++) {
+       if (e.changedTouches[i].identifier === joystickTouchId) {
+           input.joystick.active = false;
+           input.joystick.dx = 0;
+           input.joystick.dy = 0;
+           knob.style.transform = translate(-50%, -50%);
+           joystickTouchId = null;
+           break;
+       }
+   }
+});
+
+function updateJoystick(clientX, clientY) {
+   const maxDist = 35;
+   let dx = clientX - input.joystick.originX;
+   let dy = clientY - input.joystick.originY;
+   const dist = Math.sqrt(dx * dx + dy * dy);
+   
+   if (dist > maxDist) {
+       dx = (dx / dist) * maxDist;
+       dy = (dy / dist) * maxDist;
+   }
+   
+   knob.style.transform = translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px));
+   
+   // Normalize output -1 to 1
+   input.joystick.dx = dx / maxDist;
+   input.joystick.dy = dy / maxDist;
+}
+
+// Fire Button
+const fireBtn = document.getElementById('fire-btn');
+fireBtn.addEventListener('touchstart', (e) => { e.preventDefault(); input.mouse.down = true; });
+fireBtn.addEventListener('touchend', (e) => { e.preventDefault(); input.mouse.down = false; });
+
+/**
+* Shop System
+*/
+const shopBtn = document.getElementById('shop-btn');
+const shopModal = document.getElementById('shop-modal');
+const closeShopBtn = document.getElementById('close-shop');
+const weaponGrid = document.getElementById('weapon-grid');
+const shopCoins = document.getElementById('shop-coins');
+
+function renderShop() {
+   weaponGrid.innerHTML = '';
+   shopCoins.innerText = gameState.coins;
+   
+   WEAPONS.forEach(weapon => {
+       const card = document.createElement('div');
+       card.className = weapon-card p-4 rounded-lg cursor-pointer relative overflow-hidden ${weapon.owned ? 'owned' : ''} ${currentWeapon.id === weapon.id ? 'selected' : ''};
+       
+       // Stats calculation for bars (max 100)
+       const dmgPct = Math.min(100, (weapon.damage * (weapon.pellets || 1)) / 5);
+       const rofPct = Math.min(100, 2000 / weapon.fireRate);
+       
+       card.innerHTML = `
+           <div class="flex justify-between items-start mb-2">
+               <h3 class="font-bold text-lg text-white">${weapon.name}</h3>
+               ${weapon.owned ? 
+                   (currentWeapon.id === weapon.id ? '<span class="text-xs bg-red-600 px-2 py-1 rounded text-white font-bold">EQUIPPED</span>' : '<span class="text-xs bg-green-600 px-2 py-1 rounded text-white font-bold">OWNED</span>') :
+                   <span class="text-xs bg-yellow-600 px-2 py-1 rounded text-white font-bold flex items-center gap-1">${weapon.cost} 🪙</span>
+               }
+           </div>
+           <p class="text-zinc-400 text-xs mb-3 h-8">${weapon.desc}</p>
+           
+           <div class="space-y-2 mb-3">
+               <div class="flex items-center gap-2 text-xs">
+                   <span class="w-12 text-zinc-500">DMG</span>
+                   <div class="damage-bar-bg flex-1">
+                       <div class="damage-bar-fill" style="width: ${dmgPct}%"></div>
+                   </div>
+               </div>
+               <div class="flex items-center gap-2 text-xs">
+                   <span class="w-12 text-zinc-500">SPD</span>
+                   <div class="speed-bar-bg flex-1">
+                       <div class="speed-bar-fill" style="width: ${rofPct}%"></div>
+                   </div>
+               </div>
+           </div>
+
+           ${!weapon.owned ? 
+               <button class="w-full py-2 rounded bg-zinc-700 hover:bg-zinc-600 text-white text-sm font-bold transition-colors buy-btn">Purchase</button> :
+               (currentWeapon.id !== weapon.id ? <button class="w-full py-2 rounded bg-zinc-700 hover:bg-zinc-600 text-white text-sm font-bold transition-colors equip-btn">Equip</button> : '')
+           }
+       `;
+       
+       // Click handlers
+       if (!weapon.owned) {
+           card.querySelector('.buy-btn').addEventListener('click', (e) => {
+               e.stopPropagation();
+               if (gameState.coins >= weapon.cost) {
+                   gameState.coins -= weapon.cost;
+                   weapon.owned = true;
+                   currentWeapon = weapon;
+                   renderShop();
+                   updateHUD();
+               } else {
+                   // Not enough money animation
+                   shopCoins.parentElement.classList.add('animate-pulse');
+                   setTimeout(() => shopCoins.parentElement.classList.remove('animate-pulse'), 500);
+               }
+           });
+       } else if (currentWeapon.id !== weapon.id) {
+           card.querySelector('.equip-btn').addEventListener('click', (e) => {
+               e.stopPropagation();
+               currentWeapon = weapon;
+               renderShop();
+           });
+       }
+       
+       weaponGrid.appendChild(card);
+   });
+}
+
+shopBtn.addEventListener('click', () => {
+   gameState.running = false;
+   shopModal.style.display = 'flex';
+   renderShop();
+});
+
+closeShopBtn.addEventListener('click', () => {
+   shopModal.style.display = 'none';
+   gameState.running = true;
+   gameState.lastTime = performance.now();
+   requestAnimationFrame(gameLoop);
+});
+
+/**
+* Game Logic
+*/
+function spawnZombie() {
+   const angle = Math.random() * Math.PI * 2;
+   const dist = Math.max(canvas.width, canvas.height) / 2 + 50;
+   const x = player.x + Math.cos(angle) * dist;
+   const y = player.y + Math.sin(angle) * dist;
+   
+   // Difficulty scaling
+   const hp = 30 + (gameState.wave * 10);
+   const speed = 1 + (gameState.wave * 0.1) + (Math.random() * 0.5);
+   
+   zombies.push({
+       x, y,
+       hp, maxHp: hp,
+       speed,
+       radius: 12,
+       angle: 0,
+       type: Math.random() > 0.9 ? 'runner' : 'normal', // 10% chance for runner
+       damage: 10
+   });
+}
+
+function createBullet() {
+   const now = Date.now();
+   if (now - player.lastShot < currentWeapon.fireRate) return;
+   
+   player.lastShot = now;
+   
+   // Calculate angle to mouse
+   const angle = Math.atan2(input.mouse.y - canvas.height/2, input.mouse.x - canvas.width/2);
+   
+   if (currentWeapon.pellets) {
+       // Shotgun spread
+       for (let i = 0; i < currentWeapon.pellets; i++) {
+           const spread = (Math.random() - 0.5) * currentWeapon.spread * 2;
+           const pelletAngle = angle + spread;
+           bullets.push({
+               x: player.x,
+               y: player.y,
+               vx: Math.cos(pelletAngle) * currentWeapon.speed,
+               vy: Math.sin(pelletAngle) * currentWeapon.speed,
+               damage: currentWeapon.damage,
+               range: currentWeapon.range,
+               traveled: 0,
+               color: currentWeapon.color
+           });
+       }
+   } else {
+       bullets.push({
+           x: player.x,
+           y: player.y,
+           vx: Math.cos(angle) * currentWeapon.speed,
+           vy: Math.sin(angle) * currentWeapon.speed,
+           damage: currentWeapon.damage,
+           range: currentWeapon.range,
+           traveled: 0,
+           color: currentWeapon.color
+       });
+   }
+   
+   // Recoil effect
+   player.x -= Math.cos(angle) * 2;
+   player.y -= Math.sin(angle) * 2;
+}
+
+function createParticles(x, y, color, count = 5) {
+   for (let i = 0; i < count; i++) {
+       particles.push({
+           x, y,
+           vx: (Math.random() - 0.5) * 5,
+           vy: (Math.random() - 0.5) * 5,
+           life: 1.0,
+           color: color,
+           size: Math.random() * 3 + 1
+       });
+   }
+}
+
+function createFloatingText(x, y, text, color = '#fff') {
+   floatingTexts.push({
+       x, y,
+       text,
+       life: 1.0,
+       color,
+       vy: -1
+   });
+}
+
+function activateLawnMower() {
+   if (lawnMower) return;
+   // Lawn mower clears the screen
+   lawnMower = {
+       y: player.y - 400,
+       x: player.x,
+       active: true
+   };
+   createFloatingText(player.x, player.y - 50, "LAWN MOWER ACTIVATED!", "#fbbf24");
+}
+
+function update(dt) {
+   if (!gameState.running) return;
+   
+   // Player Movement
+   let dx = 0;
+   let dy = 0;
+   
+   if (input.keys['KeyW'] || input.keys['ArrowUp']) dy = -1;
+   if (input.keys['KeyS'] || input.keys['ArrowDown']) dy = 1;
+   if (input.keys['KeyA'] || input.keys['ArrowLeft']) dx = -1;
+   if (input.keys['KeyD'] || input.keys['ArrowRight']) dx = 1;
+   
+   // Joystick override
+   if (input.joystick.active) {
+       dx = input.joystick.dx;
+       dy = input.joystick.dy;
+   }
+   
+   // Normalize vector
+   if (dx !== 0 || dy !== 0) {
+       const len = Math.sqrt(dx*dx + dy*dy);
+       if (len > 1) { // Only normalize if keyboard input (len might be 1 already for joystick)
+           dx /= len;
+           dy /= len;
+       }
+       player.x += dx * player.speed;
+       player.y += dy * player.speed;
+   }
+   
+   // Player Rotation (face mouse)
+   if (!input.joystick.active) {
+       player.angle = Math.atan2(input.mouse.y - canvas.height/2, input.mouse.x - canvas.width/2);
+   } else if (dx !== 0 || dy !== 0) {
+       player.angle = Math.atan2(dy, dx);
+   }
+   
+   // Shooting
+   if (input.mouse.down || input.joystick.active) {
+       // If joystick active but no mouse, auto fire in facing direction
+       createBullet();
+   }
+   
+   // Update Camera (center on player)
+   gameState.camera.x = player.x - canvas.width / 2;
+   gameState.camera.y = player.y - canvas.height / 2;
+   
+   // Spawn Zombies
+   gameState.spawnTimer += dt;
+   if (gameState.spawnTimer > gameState.spawnInterval) {
+       spawnZombie();
+       gameState.spawnTimer = 0;
+       // Increase difficulty
+       gameState.spawnInterval = Math.max(200, 2000 - (gameState.wave * 100));
+   }
+   
+   // Wave progression
+   if (gameState.kills > gameState.wave * 10) {
+       gameState.wave++;
+       createFloatingText(player.x, player.y - 100, WAVE ${gameState.wave}, "#fbbf24");
+       gameState.coins += 100; // Wave clear bonus
+   }
+   
+   // Update Bullets
+   for (let i = bullets.length - 1; i >= 0; i--) {
+       const b = bullets[i];
+       b.x += b.vx;
+       b.y += b.vy;
+       b.traveled += Math.sqrt(b.vx*b.vx + b.vy*b.vy);
+       
+       if (b.traveled > b.range) {
+           bullets.splice(i, 1);
+           continue;
+       }
+       
+       // Check collisions with zombies
+       for (let j = zombies.length - 1; j >= 0; j--) {
+           const z = zombies[j];
+           const dist = Math.hypot(b.x - z.x, b.y - z.y);
+           if (dist < z.radius + 5) {
+               z.hp -= b.damage;
+               createParticles(z.x, z.y, '#22c55e', 3);
+               bullets.splice(i, 1);
+               
+               if (z.hp <= 0) {
+                   gameState.kills++;
+                   gameState.coins += 10;
+                   createParticles(z.x, z.y, '#ef4444', 10);
+                   createFloatingText(z.x, z.y, "+10", "#fbbf24");
+                   zombies.splice(j, 1);
+               }
+               break;
+           }
+       }
+   }
+   
+   // Update Zombies
+   for (let i = zombies.length - 1; i >= 0; i--) {
+       const z = zombies[i];
+       const angle = Math.atan2(player.y - z.y, player.x - z.x);
+       z.x += Math.cos(angle) * z.speed;
+       z.y += Math.sin(angle) * z.speed;
+       z.angle = angle;
+       
+       // Collision with player
+       const dist = Math.hypot(player.x - z.x, player.y - z.y);
+       if (dist < player.radius + z.radius) {
+           if (player.invulnerable <= 0) {
+               player.hp -= z.damage;
+               player.invulnerable = 500; // ms
+               createParticles(player.x, player.y, '#ef4444', 5);
+               updateHUD();
+               
+               if (player.hp <= 0) {
+                   gameOver();
+               }
+           }
+       }
+   }
+   
+   // Update Particles
+   for (let i = particles.length - 1; i >= 0; i--) {
+       const p = particles[i];
+       p.x += p.vx;
+       p.y += p.vy;
+       p.life -= 0.05;
+       if (p.life <= 0) particles.splice(i, 1);
+   }
+   
+   // Update Floating Texts
+   for (let i = floatingTexts.length - 1; i >= 0; i--) {
+       const t = floatingTexts[i];
+       t.y += t.vy;
+       t.life -= 0.02;
+       if (t.life <= 0) floatingTexts.splice(i, 1);
+   }
+   
+   // Update Invulnerability
+   if (player.invulnerable > 0) player.invulnerable -= dt;
+   
+   // Lawn Mower Logic
+   if (lawnMower) {
+       lawnMower.y += 10; // Move down relative to screen? No, let's make it sweep across the map relative to player
+       // Actually, let's make it a circular sweep around the player or just clear screen
+       // Simple implementation: Kill all zombies on screen
+       if (lawnMower.active) {
+           zombies.forEach(z => {
+               createParticles(z.x, z.y, '#22c55e', 5);
+               gameState.kills++;
+               gameState.coins += 10;
+           });
+           zombies = [];
+           lawnMower.active = false;
+           setTimeout(() => lawnMower = null, 1000); // Visual effect duration
+       }
+   }
+   
+   updateHUD();
+}
+
+function draw() {
+   // Clear background
+   ctx.fillStyle = '#fef08a'; // Yellow lawn
+   ctx.fillRect(0, 0, canvas.width, canvas.height);
+   
+   // Draw Grid/Grass pattern
+   ctx.save();
+   ctx.translate(-gameState.camera.x, -gameState.camera.y);
+   
+   ctx.strokeStyle = 'rgba(0,0,0,0.05)';
+   ctx.lineWidth = 2;
+   const gridSize = 50;
+   const startX = Math.floor(gameState.camera.x / gridSize) * gridSize;
+   const startY = Math.floor(gameState.camera.y / gridSize) * gridSize;
+   
+   for (let x = startX; x < gameState.camera.x + canvas.width; x += gridSize) {
+       ctx.beginPath();
+       ctx.moveTo(x, gameState.camera.y);
+       ctx.lineTo(x, gameState.camera.y + canvas.height);
+       ctx.stroke();
+   }
+   for (let y = startY; y < gameState.camera.y + canvas.height; y += gridSize) {
+       ctx.beginPath();
+       ctx.moveTo(gameState.camera.x, y);
+       ctx.lineTo(gameState.camera.x + canvas.width, y);
+       ctx.stroke();
+   }
+   
+   // Draw Particles
+   particles.forEach(p => {
+       ctx.globalAlpha = p.life;
+       ctx.fillStyle = p.color;
+       ctx.beginPath();
+       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+       ctx.fill();
+   });
+   ctx.globalAlpha = 1;
+   
+   // Draw Bullets
+   bullets.forEach(b => {
+       ctx.fillStyle = b.color;
+       ctx.beginPath();
+       ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+       ctx.fill();
+       // Trail
+       ctx.strokeStyle = b.color;
+       ctx.lineWidth = 2;
+       ctx.beginPath();
+       ctx.moveTo(b.x, b.y);
+       ctx.lineTo(b.x - b.vx*2, b.y - b.vy*2);
+       ctx.stroke();
+   });
+   
+   // Draw Zombies
+   zombies.forEach(z => {
+       ctx.save();
+       ctx.translate(z.x, z.y);
+       ctx.rotate(z.angle);
+       
+       // Body
+       ctx.fillStyle = z.type === 'runner' ? '#166534' : '#3f6212'; // Darker green for runner
+       ctx.beginPath();
+       ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+       ctx.fill();
+       
+       // Arms
+       ctx.fillStyle = '#3f6212';
+       ctx.fillRect(0, -z.radius, z.radius + 5, 4); // Right arm
+       ctx.fillRect(0, z.radius - 4, z.radius + 5, 4); // Left arm
+       
+       // Eyes
+       ctx.fillStyle = '#ef4444';
+       ctx.beginPath();
+       ctx.arc(5, -4, 2, 0, Math.PI * 2);
+       ctx.arc(5, 4, 2, 0, Math.PI * 2);
+       ctx.fill();
+       
+       // Health bar
+       if (z.hp < z.maxHp) {
+           ctx.rotate(-z.angle); // Reset rotation for bar
+           ctx.fillStyle = '#000';
+           ctx.fillRect(-10, -20, 20, 4);
+           ctx.fillStyle = '#ef4444';
+           ctx.fillRect(-10, -20, 20 * (z.hp / z.maxHp), 4);
+       }
+       
+       ctx.restore();
+   });
+   
+   // Draw Player
+   ctx.save();
+   ctx.translate(player.x, player.y);
+   ctx.rotate(player.angle);
+   
+   // Flash if hit
+   if (player.invulnerable > 0 && Math.floor(Date.now() / 50) % 2 === 0) {
+       ctx.globalAlpha = 0.5;
+   }
+   
+   // Body (Lawn Mower shape)
+   ctx.fillStyle = '#dc2626'; // Red mower
+   ctx.fillRect(-10, -12, 20, 24);
+   
+   // Handle
+   ctx.strokeStyle = '#4b5563';
+   ctx.lineWidth = 3;
+   ctx.beginPath();
+   ctx.moveTo(-10, 0);
+   ctx.lineTo(-20, -10);
+   ctx.stroke();
+   
+   // Wheels
+   ctx.fillStyle = '#1f2937';
+   ctx.beginPath();
+   ctx.arc(0, -12, 6, 0, Math.PI * 2);
+   ctx.arc(0, 12, 6, 0, Math.PI * 2);
+   ctx.fill();
+   
+   // Weapon indicator
+   ctx.fillStyle = currentWeapon.color;
+   ctx.fillRect(10, -4, 12, 8);
+   
+   ctx.restore();
+   
+   // Draw Floating Texts
+   ctx.font = 'bold 16px Roboto';
+   ctx.textAlign = 'center';
+   floatingTexts.forEach(t => {
+       ctx.globalAlpha = t.life;
+       ctx.fillStyle = t.color;
+       ctx.fillText(t.text, t.x, t.y);
+   });
+   ctx.globalAlpha = 1;
+   
+   // Lawn Mower Effect
+   if (lawnMower) {
+       ctx.fillStyle = 'rgba(220, 38, 38, 0.3)';
+       ctx.fillRect(gameState.camera.x, gameState.camera.y, canvas.width, canvas.height);
+       ctx.fillStyle = '#fff';
+       ctx.font = 'bold 40px "Black Ops One"';
+       ctx.textAlign = 'center';
+       ctx.fillText("MOWING...", player.x, player.y - 50);
+   }
+   
+   ctx.restore();
+}
+
+function updateHUD() {
+   document.getElementById('coin-display').innerText = gameState.coins;
+   document.getElementById('wave-display').innerText = gameState.wave;
+   document.getElementById('kill-display').innerText = gameState.kills;
+   document.getElementById('hp-text').innerText = ${Math.max(0, player.hp)}/100;
+   document.getElementById('hp-bar').style.width = ${Math.max(0, player.hp)}%;
+   
+   if (player.hp < 30) {
+       document.querySelector('.hud-panel').classList.add('low-health');
+   } else {
+       document.querySelector('.hud-panel').classList.remove('low-health');
+   }
+}
+
+function gameOver() {
+   gameState.running = false;
+   document.getElementById('final-wave').innerText = gameState.wave;
+   document.getElementById('final-kills').innerText = gameState.kills;
+   document.getElementById('game-over').classList.remove('hidden');
+}
+
+function gameLoop(timestamp) {
+   if (!gameState.lastTime) gameState.lastTime = timestamp;
+   const dt = timestamp - gameState.lastTime;
+   gameState.lastTime = timestamp;
+   
+   update(dt);
+   draw();
+   
+   if (gameState.running) {
+       requestAnimationFrame(gameLoop);
+   }
+}
+
+// Start
+gameState.lastTime = performance.now();
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>
